@@ -36,7 +36,10 @@ const downloadBundleFile = async (
   const res = await downloadManager
     .config({
       fileCache: Platform.OS === 'android',
-      path: !!downloadManager?.fs?.dirs?.LibraryDir && Platform.OS === 'ios' ? `${downloadManager.fs.dirs.LibraryDir}/${new Date().valueOf()}_hotupdate.zip` : undefined
+      path:
+        !!downloadManager?.fs?.dirs?.LibraryDir && Platform.OS === 'ios'
+          ? `${downloadManager.fs.dirs.LibraryDir}/${new Date().valueOf()}_hotupdate.zip`
+          : undefined,
     })
     .fetch('GET', uri, {
       ...headers,
@@ -56,7 +59,13 @@ function setupBundlePath(
   metadata?: any
 ): Promise<boolean> {
   const metadataString = metadata ? JSON.stringify(metadata) : undefined;
-  return RNhotupdate.setupBundlePath(path, extension, version, maxVersions || 2, metadataString);
+  return RNhotupdate.setupBundlePath(
+    path,
+    extension,
+    version,
+    maxVersions || 2,
+    metadataString
+  );
 }
 function setupExactBundlePath(path: string): Promise<boolean> {
   return RNhotupdate.setExactBundlePath(path);
@@ -71,14 +80,15 @@ function getCurrentVersion(): Promise<string> {
 type Metadata = object | number | string | boolean | null;
 
 function getUpdateMetadata<T extends Metadata = Metadata>(): Promise<T> {
-  return RNhotupdate.getUpdateMetadata(0)
-    .then((metadataString: string | null) => {
+  return RNhotupdate.getUpdateMetadata(0).then(
+    (metadataString: string | null) => {
       try {
         return metadataString ? JSON.parse(metadataString) : null;
       } catch (error) {
         return Promise.reject(new Error('Error parsing metadata'));
       }
-    });
+    }
+  );
 }
 function rollbackToPreviousBundle(): Promise<boolean> {
   return RNhotupdate.rollbackToPreviousBundle(0);
@@ -90,7 +100,9 @@ async function getVersionAsNumber() {
 function setCurrentVersion(version: number): Promise<boolean> {
   return RNhotupdate.setCurrentVersion(version + '');
 }
-function setUpdateMetadata<T extends Metadata = Metadata>(metadata: T): Promise<boolean> {
+function setUpdateMetadata<T extends Metadata = Metadata>(
+  metadata: T
+): Promise<boolean> {
   try {
     const metadataString = JSON.stringify(metadata);
     return RNhotupdate.setUpdateMetadata(metadataString);
@@ -121,6 +133,7 @@ async function downloadBundleUri(
   downloadManager: DownloadManager,
   uri: string,
   version?: number,
+  sha256?: string,
   option?: UpdateOption
 ) {
   if (!uri) {
@@ -132,7 +145,7 @@ async function downloadBundleUri(
       return installFail(
         option,
         'Please give a bigger version than the current version, the current version now has setted by: ' +
-        currentVersion
+          currentVersion
       );
     }
   }
@@ -147,7 +160,37 @@ async function downloadBundleUri(
     if (!path) {
       return installFail(option, `Cannot download bundle file: ${path}`);
     }
-    const success = await setupBundlePath(path, option?.extensionBundle, version, option?.maxBundleVersions, option?.metadata);
+
+    if (sha256) {
+      if (!downloadManager?.fs?.hash) {
+        return installFail(
+          option,
+          'SHA-256 verification failed: hash function is not available in the provided download manager.'
+        );
+      }
+      try {
+        const computedHash = await downloadManager.fs.hash(path, 'sha256');
+        if (computedHash.toLowerCase() !== sha256.toLowerCase()) {
+          return installFail(
+            option,
+            `SHA-256 verification failed: expected ${sha256.toLowerCase()} but got ${computedHash.toLowerCase()}. The downloaded bundle may be corrupted or tampered with.`
+          );
+        }
+      } catch (hashError: any) {
+        return installFail(
+          option,
+          `SHA-256 verification failed: unable to compute hash of downloaded file. ${hashError?.message || ''}`
+        );
+      }
+    }
+
+    const success = await setupBundlePath(
+      path,
+      option?.extensionBundle,
+      version,
+      option?.maxBundleVersions,
+      option?.metadata
+    );
     if (!success) {
       return installFail(option);
     }

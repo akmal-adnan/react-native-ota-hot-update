@@ -2,10 +2,9 @@
 
 A React Native module that enables you to manage hot updates similar to CodePush but with less configuration. With this library, you can take full control of version management and host the JavaScript bundle yourself. This library focuses on installing the hot update after the bundle is downloaded from your server. Since CodePush is retiring soon, this library provides an alternative for managing bundle updates on your backend.
 
-iOS GIF             | Android GIF
-:-------------------------:|:-------------------------:
-<img src="./ioshotupdate.gif" title="iOS GIF" width="250"> | <img src="./androidhotupdate.gif" title="Android GIF" width="250">
-
+|                          iOS GIF                           |                            Android GIF                             |
+| :--------------------------------------------------------: | :----------------------------------------------------------------: |
+| <img src="./ioshotupdate.gif" title="iOS GIF" width="250"> | <img src="./androidhotupdate.gif" title="Android GIF" width="250"> |
 
 ## Bundle Management Examples
 
@@ -20,6 +19,7 @@ This guide demonstrates how to manage the JavaScript bundle yourself. In this ex
 ### 1. Add Scripts to Your `package.json` to Export the JavaScript Bundle and Source Map Files
 
 #### For React Native CLI:
+
 ```json
 "scripts": {
 "export-android": "mkdir -p android/output && react-native bundle --platform android --dev false --entry-file index.js --bundle-output android/output/index.android.bundle --assets-dest android/output --sourcemap-output android/sourcemap.js && cd android && find output -type f | zip index.android.bundle.zip -@ && zip sourcemap.zip sourcemap.js && cd .. && rm -rf android/output && rm -rf android/sourcemap.js",
@@ -28,27 +28,28 @@ This guide demonstrates how to manage the JavaScript bundle yourself. In this ex
 ```
 
 #### For Expo/Expo Bare Projects:
+
 ```json
 "scripts": {
 "export-android": "mkdir -p android/output && npx expo export:embed --platform android --entry-file node_modules/expo/AppEntry.js --bundle-output android/output/index.android.bundle --dev false --assets-dest android/output --sourcemap-output android/sourcemap.js && cd android && find output -type f | zip index.android.bundle.zip -@ && zip sourcemap.zip sourcemap.js && cd .. && rm -rf android/output && rm -rf android/sourcemap.js",
 "export-ios": "mkdir -p ios/output && npx expo export:embed --platform ios --entry-file node_modules/expo/AppEntry.js --bundle-output ios/output/main.jsbundle --dev false --assets-dest ios/output --sourcemap-output ios/sourcemap.js && cd ios && find output -type f | zip main.jsbundle.zip -@ && zip sourcemap.zip sourcemap.js && cd .. && rm -rf ios/output && rm -rf ios/sourcemap.js"
 }
 ```
+
 > **Note:** For Expo projects, verify the path of `--entry-file node_modules/expo/AppEntry.js` in your `package.json`.
-
-
 
 #### For Hermes compiler bundle to bytecode .hbc:
 
 Use this will make start up at runtime more faster than bundlejs, need enable engine Hermes
+
 ```json
 "scripts": {
 "export-bytecode-android": "mkdir -p dist/android && npx expo export:embed --platform android --minify=true --entry-file index.tsx --bundle-output dist/android/index.android.bundle --dev false  --assets-dest dist/android && ./node_modules/react-native/sdks/hermesc/linux64-bin/hermesc -emit-binary -out dist/android/index.android.hbc.bundle dist/android/index.android.bundle -output-source-map -w && rm -f dist/android/index.android.bundle dist/android/index.android.hbc.bundle.map && cd dist && find android -type f | zip hermes.android.hbc.zip -@ && cd .. && rm -rf dist/android",
 "export-bytecode-ios": "mkdir -p dist/ios && npx expo export:embed --platform ios --minify=true --entry-file index.tsx --bundle-output dist/ios/main.jsbundle --dev false --assets-dest dist/ios && ./node_modules/react-native/sdks/hermesc/linux64-bin/hermesc -emit-binary -out dist/ios/main.ios.hbc.jsbundle dist/ios/main.jsbundle -output-source-map -w && rm -f dist/ios/main.jsbundle dist/ios/main.ios.hbc.jsbundle.map && cd dist && find ios -type f | zip hermes.ios.hbc.zip -@ && cd .. && rm -rf dist/ios"
 }
 ```
-> **Note:** This Hermes compiler for expo bare project, for CLI change expo export:embed to react-native bundle. For Hermes runner, need check version of os and change the folder `node_modules/react-native/sdks/hermesc/linux64-bin/hermesc`, change linux64-bin to os/win to make it suitable for your OS
 
+> **Note:** This Hermes compiler for expo bare project, for CLI change expo export:embed to react-native bundle. For Hermes runner, need check version of os and change the folder `node_modules/react-native/sdks/hermesc/linux64-bin/hermesc`, change linux64-bin to os/win to make it suitable for your OS
 
 #### For window script:
 
@@ -79,10 +80,10 @@ bundle.zip
 
 ```
 
-
 ### 2. Create an `update.json` File
 
 The `update.json` file should look like this:
+
 ```json
 {
   "version": 1,
@@ -103,7 +104,13 @@ After setting up your version management, fetch the `update.json` file to get th
 import hotUpdate from 'react-native-ota-hot-update';
 import ReactNativeBlobUtil from 'react-native-blob-util';
 
-hotUpdate.downloadBundleUri(ReactNativeBlobUtil, url, version, {
+// sha256 is the expected SHA-256 hash of the downloaded ZIP file.
+// Pass the value from your server manifest to verify bundle integrity before installation.
+// Pass undefined to skip verification (not recommended for production).
+const sha256 =
+  Platform.OS === 'ios' ? manifest.sha256Ios : manifest.sha256Android;
+
+hotUpdate.downloadBundleUri(ReactNativeBlobUtil, url, version, sha256, {
   updateSuccess: () => {
     console.log('Update successful!');
   },
@@ -118,12 +125,15 @@ hotUpdate.downloadBundleUri(ReactNativeBlobUtil, url, version, {
   },
   restartAfterInstall: true,
   maxBundleVersions: 5, // Optional: Keep up to 5 versions (default: 2)
-  metadata: { // Optional: Store metadata with the bundle
+  metadata: {
+    // Optional: Store metadata with the bundle
     description: 'New feature release',
     releaseNotes: 'Added new UI components',
   },
 });
 ```
+
+> **SHA-256 Verification:** When `sha256` is provided, the library computes the SHA-256 hash of the downloaded ZIP file and compares it to the expected value. If the hashes do not match, the bundle will **not** be installed and `updateFail` will be called with a descriptive error message. This protects against corrupted or tampered downloads.
 
 > **Important:** Always pass the `version` parameter in `downloadBundleUri`. This library caches the version and uses it to check for updates in the future. The default `version` is **0**.
 
@@ -138,6 +148,7 @@ hotUpdate.downloadBundleUri(ReactNativeBlobUtil, url, version, {
 In this demo, Firebase Storage is used to manage bundles and versions. While effective, a CMS might be more efficient.
 
 For example, using Strapi CMS allows you to:
+
 - Control versions easily.
 - Automate releases with CI/CD pipelines.
 
@@ -155,37 +166,37 @@ Other CMS options include CraftCMS and PayloadCMS.
 
 ## Library Functions
 
-| Function                 | Return Type | Description                                                                                           | Parameters                                                                                     |
-|--------------------------|-------------|-------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------|
-| `downloadBundleUri`      | `void`      | Downloads and installs the bundle.                                                                    | `(downloadManager: DownloadManager, uri: string, version: number, option?: UpdateOption)`     |
-| `setupBundlePath`        | `boolean`   | Installs the bundle from a custom path. Ignore if using `downloadBundleUri`.                          | `path: string` - Path of the zip file containing the bundle.                                  |
-| `setupExactBundlePath`   | `boolean`   | Installs the bundle from an extracted file path.                                                      | `path: string` - Path of the extracted bundle file.                                           |
-| `removeUpdate`           | `void`      | Removes the update and reverts to the previous version.                                               | `restartAfterRemoved?: boolean` - Restarts the app to apply changes.                         |
-| `resetApp`               | `void`      | Restarts the app to apply changes.                                                                    | None                                                                                          |
-| `getCurrentVersion`      | `number`    | Retrieves the current version for update comparison.                                                  | None                                                                                          |
-| `setCurrentVersion`      | `boolean`   | Sets the current version for update comparison.                                                       | `version: number`                                                                             |
-| `rollbackToPreviousBundle`      | `boolean`   | Rollback to previous bundle. The app stores multiple versions of bundles based on `maxBundleVersions` configuration (default: 2). | None                                                                             |
-| `getUpdateMetadata`      | `object/null`   | Get the metadata stored for the update                                                           | None |
-| `setUpdateMetadata`      | `boolean`       | Set the metadata for the update                                                                  | `metadata: any` |
-| `getBundleList`          | `Promise<BundleInfo[]>` | Retrieves a list of all stored bundle versions with their information.                            | None |
-| `deleteBundleById`       | `Promise<boolean>` | Deletes a specific bundle by its ID. If the bundle is active, the app will restart after deletion. | `id: string` - Bundle identifier (folder name) |
-| `clearAllBundles`        | `Promise<boolean>` | Removes all stored bundles and clears the bundle history.                                          | None |
+| Function                   | Return Type             | Description                                                                                                                       | Parameters                                                                                                 |
+| -------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `downloadBundleUri`        | `void`                  | Downloads and installs the bundle. Verifies SHA-256 integrity when `sha256` is provided.                                          | `(downloadManager: DownloadManager, uri: string, version: number, sha256?: string, option?: UpdateOption)` |
+| `setupBundlePath`          | `boolean`               | Installs the bundle from a custom path. Ignore if using `downloadBundleUri`.                                                      | `path: string` - Path of the zip file containing the bundle.                                               |
+| `setupExactBundlePath`     | `boolean`               | Installs the bundle from an extracted file path.                                                                                  | `path: string` - Path of the extracted bundle file.                                                        |
+| `removeUpdate`             | `void`                  | Removes the update and reverts to the previous version.                                                                           | `restartAfterRemoved?: boolean` - Restarts the app to apply changes.                                       |
+| `resetApp`                 | `void`                  | Restarts the app to apply changes.                                                                                                | None                                                                                                       |
+| `getCurrentVersion`        | `number`                | Retrieves the current version for update comparison.                                                                              | None                                                                                                       |
+| `setCurrentVersion`        | `boolean`               | Sets the current version for update comparison.                                                                                   | `version: number`                                                                                          |
+| `rollbackToPreviousBundle` | `boolean`               | Rollback to previous bundle. The app stores multiple versions of bundles based on `maxBundleVersions` configuration (default: 2). | None                                                                                                       |
+| `getUpdateMetadata`        | `object/null`           | Get the metadata stored for the update                                                                                            | None                                                                                                       |
+| `setUpdateMetadata`        | `boolean`               | Set the metadata for the update                                                                                                   | `metadata: any`                                                                                            |
+| `getBundleList`            | `Promise<BundleInfo[]>` | Retrieves a list of all stored bundle versions with their information.                                                            | None                                                                                                       |
+| `deleteBundleById`         | `Promise<boolean>`      | Deletes a specific bundle by its ID. If the bundle is active, the app will restart after deletion.                                | `id: string` - Bundle identifier (folder name)                                                             |
+| `clearAllBundles`          | `Promise<boolean>`      | Removes all stored bundles and clears the bundle history.                                                                         | None                                                                                                       |
 
 ---
 
 ## `UpdateOption`
 
-| Option                  | Required | Type       | Description                                                                                      |
-|-------------------------|----------|------------|--------------------------------------------------------------------------------------------------|
-| `headers`               | No       | `Object`   | Headers for downloading the bundle file (e.g., for authentication tokens).                      |
-| `updateSuccess`         | No       | `Callback` | Triggered when the update is installed successfully.                                             |
-| `updateFail`            | No       | `Callback` | Triggered when the update fails. Passes a `message` parameter.                                   |
-| `restartAfterInstall`   | No       | `boolean`  | Defaults to `false`. If `true`, restarts the app after a successful installation.                |
-| `restartDelay`          | No       | `number`   | Time in milliseconds to wait before restarting the app after an update. Defaults: `300ms`.      |
-| `progress`              | No       | `Callback` | Reports download progress.                                                                      |
-| `extensionBundle`       | No       | `string`   | Extension of the bundle file. Defaults: `.bundle` (Android), `.jsbundle` (iOS).                 |
-| `metadata`              | No       | `any`      | Metadata for the update. Can contain information such as version details, description, etc.      |
-| `maxBundleVersions`     | No       | `number`   | Maximum number of bundle versions to keep in history. Defaults to `2`. If the number of bundles exceeds this value, older bundles will be automatically deleted. |
+| Option                | Required | Type       | Description                                                                                                                                                      |
+| --------------------- | -------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `headers`             | No       | `Object`   | Headers for downloading the bundle file (e.g., for authentication tokens).                                                                                       |
+| `updateSuccess`       | No       | `Callback` | Triggered when the update is installed successfully.                                                                                                             |
+| `updateFail`          | No       | `Callback` | Triggered when the update fails. Passes a `message` parameter.                                                                                                   |
+| `restartAfterInstall` | No       | `boolean`  | Defaults to `false`. If `true`, restarts the app after a successful installation.                                                                                |
+| `restartDelay`        | No       | `number`   | Time in milliseconds to wait before restarting the app after an update. Defaults: `300ms`.                                                                       |
+| `progress`            | No       | `Callback` | Reports download progress.                                                                                                                                       |
+| `extensionBundle`     | No       | `string`   | Extension of the bundle file. Defaults: `.bundle` (Android), `.jsbundle` (iOS).                                                                                  |
+| `metadata`            | No       | `any`      | Metadata for the update. Can contain information such as version details, description, etc.                                                                      |
+| `maxBundleVersions`   | No       | `number`   | Maximum number of bundle versions to keep in history. Defaults to `2`. If the number of bundles exceeds this value, older bundles will be automatically deleted. |
 
 ---
 
@@ -193,14 +204,14 @@ Other CMS options include CraftCMS and PayloadCMS.
 
 Information about a bundle version returned by `getBundleList()`:
 
-| Property    | Type      | Description                                                                                      |
-|-------------|-----------|--------------------------------------------------------------------------------------------------|
-| `id`        | `string`  | Bundle identifier (folder name). Example: `"output_v5_2025_01_25_14_30"`                        |
-| `version`   | `number`  | Version number of the bundle.                                                                   |
-| `date`      | `Date`    | Date when the bundle was created.                                                               |
-| `path`      | `string`  | Full path to the bundle file.                                                                  |
-| `isActive`  | `boolean` | Whether this bundle is currently active.                                                        |
-| `metadata`  | `any`     | Optional metadata associated with the bundle.                                                    |
+| Property   | Type      | Description                                                              |
+| ---------- | --------- | ------------------------------------------------------------------------ |
+| `id`       | `string`  | Bundle identifier (folder name). Example: `"output_v5_2025_01_25_14_30"` |
+| `version`  | `number`  | Version number of the bundle.                                            |
+| `date`     | `Date`    | Date when the bundle was created.                                        |
+| `path`     | `string`  | Full path to the bundle file.                                            |
+| `isActive` | `boolean` | Whether this bundle is currently active.                                 |
+| `metadata` | `any`     | Optional metadata associated with the bundle.                            |
 
 ---
 
@@ -211,8 +222,10 @@ import hotUpdate from 'react-native-ota-hot-update';
 
 const bundles = await hotUpdate.getBundleList();
 console.log(`Found ${bundles.length} bundles:`);
-bundles.forEach(bundle => {
-  console.log(`- Version ${bundle.version} (${bundle.id}) - ${bundle.isActive ? 'ACTIVE' : 'inactive'}`);
+bundles.forEach((bundle) => {
+  console.log(
+    `- Version ${bundle.version} (${bundle.id}) - ${bundle.isActive ? 'ACTIVE' : 'inactive'}`
+  );
 });
 ```
 
@@ -225,7 +238,7 @@ import hotUpdate from 'react-native-ota-hot-update';
 const bundles = await hotUpdate.getBundleList();
 
 // Delete a specific bundle by ID
-const bundleToDelete = bundles.find(b => b.version === 5);
+const bundleToDelete = bundles.find((b) => b.version === 5);
 if (bundleToDelete) {
   const success = await hotUpdate.deleteBundleById(bundleToDelete.id);
   if (success) {
@@ -244,7 +257,7 @@ import hotUpdate from 'react-native-ota-hot-update';
 const bundles = await hotUpdate.getBundleList();
 
 // Find and activate a specific bundle
-const bundleToActivate = bundles.find(b => b.version === 3);
+const bundleToActivate = bundles.find((b) => b.version === 3);
 if (bundleToActivate && !bundleToActivate.isActive) {
   const success = await hotUpdate.setupExactBundlePath(bundleToActivate.path);
   if (success) {
@@ -297,4 +310,3 @@ hotUpdate.downloadBundleUri(
 ## `DownloadManager`
 
 Supports methods provided by `react-native-blob-util` or `rn-fetch-blob`.
-

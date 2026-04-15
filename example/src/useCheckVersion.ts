@@ -14,7 +14,7 @@ export const useCheckVersion = () => {
   const [loading, setLoading] = React.useState(false);
   const [version, setVersion] = React.useState('0');
   const startUpdate = async (url: string, version: number) => {
-    hotUpdate.downloadBundleUri(ReactNativeBlobUtil, url, version, {
+    hotUpdate.downloadBundleUri(ReactNativeBlobUtil, url, version, undefined, {
       updateSuccess: () => {
         console.log('update success!');
       },
@@ -33,7 +33,7 @@ export const useCheckVersion = () => {
         setProgress(percent);
       },
       restartAfterInstall: true,
-      maxBundleVersions: 100
+      maxBundleVersions: 100,
     });
   };
   const onCheckVersion = () => {
