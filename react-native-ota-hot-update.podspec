@@ -18,8 +18,9 @@ Pod::Spec.new do |s|
     'DEFINES_MODULE' => 'YES'
   }
   s.public_header_files = "ios/OtaHotUpdate.h"
-  s.source_files = "ios/**/*.{h,m,mm,cpp}"
+  s.source_files = "ios/**/*.{h,m,mm,cpp,c}"
   s.dependency 'SSZipArchive', '~> 2.4.3'
+  s.library = 'bz2'
   if ENV['RCT_NEW_ARCH_ENABLED'] == '0'
     s.exclude_files = "ios/generated"
   end

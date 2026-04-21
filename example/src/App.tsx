@@ -1,4 +1,11 @@
-import { StyleSheet, View, Text, Button, Image, TouchableOpacity } from 'react-native';
+import {
+  StyleSheet,
+  View,
+  Text,
+  Button,
+  Image,
+  TouchableOpacity,
+} from 'react-native';
 import { useState } from 'react';
 import { useCheckVersion } from './useCheckVersion';
 import BundleManagerScreen from './BundleManagerScreen';
@@ -18,8 +25,14 @@ export default function App() {
   return (
     <View style={styles.container}>
       <Image source={require('./video-editing.png')} style={styles.img} />
-      <Text style={styles.versionText}>{`Version: ${version.state.version}`}</Text>
+      <Text
+        style={styles.versionText}
+      >{`Version: ${version.state.version}`}</Text>
       <Button title={'check update OTA'} onPress={version.onCheckVersion} />
+      <Button
+        title={'check patch update OTA'}
+        onPress={version.onCheckPatchVersion}
+      />
       <Button title={'rollback OTA'} onPress={version.rollBack} />
       <Button title={'check update Git'} onPress={version.onCheckGitVersion} />
       <Button title={'remove update Git'} onPress={version.removeGitUpdate} />
@@ -54,7 +67,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
-    backgroundColor: "#cbcdc9"
+    backgroundColor: '#cbcdc9',
   },
   fullScreen: {
     flex: 1,

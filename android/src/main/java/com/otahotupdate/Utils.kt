@@ -102,4 +102,14 @@ class Utils internal constructor(private val context: Context) {
       null
     }
   }
+
+  fun findBundleFile(directory: File, extension: String): String? {
+    if (!directory.exists() || !directory.isDirectory) return null
+    directory.walkTopDown().forEach { file ->
+      if (file.isFile && file.name.endsWith(extension)) {
+        return file.absolutePath
+      }
+    }
+    return null
+  }
 }

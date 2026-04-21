@@ -1,6 +1,7 @@
 #import "OtaHotUpdate.h"
 #import <SSZipArchive/SSZipArchive.h>
 #include <signal.h>
+#include "bspatch.h"
 
 @interface OtaHotUpdate ()
 - (NSArray *)loadBundleHistory;
@@ -761,6 +762,171 @@ RCT_EXPORT_METHOD(clearAllBundles:(double)a
     [defaults synchronize];
     
     resolve(@(YES));
+}
+
+RCT_EXPORT_METHOD(applyPatch:(NSString *)patchZipPath
+                  extension:(NSString *)extension
+                  version:(NSNumber *)version
+                  maxVersions:(NSNumber *)maxVersions
+                  metadata:(NSString *)metadata
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        @try {
+            NSFileManager *fileManager = [NSFileManager defaultManager];
+            NSString *ext = extension ?: @".jsbundle";
+
+            // 1. Get current bundle path
+            NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+            NSString *currentBundlePath = [defaults stringForKey:@"PATH"];
+            if (!currentBundlePath || currentBundlePath.length == 0) {
+                // Use default main bundle
+                NSURL *mainBundleURL = [[NSBundle mainBundle] URLForResource:@"main" withExtension:@"jsbundle"];
+                currentBundlePath = mainBundleURL ? [mainBundleURL path] : nil;
+            }
+            if (!currentBundlePath || ![fileManager fileExistsAtPath:currentBundlePath]) {
+                reject(@"E_NO_CURRENT_BUNDLE", @"No current bundle found to apply patch against", nil);
+                return;
+            }
+
+            // 2. Extract the patch zip
+            NSString *patchExtractDir = [[patchZipPath stringByDeletingPathExtension] stringByAppendingString:@"_patch"];
+            if ([fileManager fileExistsAtPath:patchExtractDir]) {
+                [fileManager removeItemAtPath:patchExtractDir error:nil];
+            }
+            BOOL unzipped = [SSZipArchive unzipFileAtPath:patchZipPath toDestination:patchExtractDir];
+            if (!unzipped) {
+                [fileManager removeItemAtPath:patchZipPath error:nil];
+                reject(@"E_PATCH_UNZIP", @"Failed to unzip patch file", nil);
+                return;
+            }
+
+            // 3. Read manifest.json
+            NSString *manifestPath = [patchExtractDir stringByAppendingPathComponent:@"manifest.json"];
+            if (![fileManager fileExistsAtPath:manifestPath]) {
+                [fileManager removeItemAtPath:patchExtractDir error:nil];
+                [fileManager removeItemAtPath:patchZipPath error:nil];
+                reject(@"E_NO_MANIFEST", @"Patch manifest.json not found", nil);
+                return;
+            }
+            NSData *manifestData = [NSData dataWithContentsOfFile:manifestPath];
+            NSError *jsonError = nil;
+            NSDictionary *manifest = [NSJSONSerialization JSONObjectWithData:manifestData options:0 error:&jsonError];
+            if (jsonError || !manifest) {
+                [fileManager removeItemAtPath:patchExtractDir error:nil];
+                [fileManager removeItemAtPath:patchZipPath error:nil];
+                reject(@"E_BAD_MANIFEST", @"Invalid patch manifest", nil);
+                return;
+            }
+
+            // 4. Get current bundle directory (parent directory of the bundle file)
+            NSString *currentBundleDir = [currentBundlePath stringByDeletingLastPathComponent];
+
+            // 5. Create output directory
+            NSString *libraryDir = [NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES) firstObject];
+            NSDateFormatter *dateFormatter = [[NSDateFormatter alloc] init];
+            [dateFormatter setDateFormat:@"yyyy_MM_dd_HH_mm_ss"];
+            [dateFormatter setLocale:[NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"]];
+            NSString *timestamp = [dateFormatter stringFromDate:[NSDate date]];
+            NSString *folderName = version != nil
+                ? [NSString stringWithFormat:@"patch_v%@_%@", version, timestamp]
+                : [NSString stringWithFormat:@"patch_%@", timestamp];
+            NSString *outputDir = [libraryDir stringByAppendingPathComponent:folderName];
+            [fileManager createDirectoryAtPath:outputDir withIntermediateDirectories:YES attributes:nil error:nil];
+
+            // 6. Process patch manifest
+            NSArray *modified = manifest[@"modified"];
+            NSArray *added = manifest[@"added"];
+            NSArray *unchanged = manifest[@"unchanged"];
+
+            // Copy unchanged files
+            for (NSDictionary *entry in unchanged) {
+                NSString *filePath = entry[@"path"];
+                NSString *srcPath = [currentBundleDir stringByAppendingPathComponent:filePath];
+                NSString *dstPath = [outputDir stringByAppendingPathComponent:filePath];
+                NSString *dstDir = [dstPath stringByDeletingLastPathComponent];
+                [fileManager createDirectoryAtPath:dstDir withIntermediateDirectories:YES attributes:nil error:nil];
+                if ([fileManager fileExistsAtPath:srcPath]) {
+                    [fileManager copyItemAtPath:srcPath toPath:dstPath error:nil];
+                }
+            }
+
+            // Apply diffs for modified files
+            for (NSDictionary *entry in modified) {
+                NSString *filePath = entry[@"path"];
+                NSString *diffPath = entry[@"diffPath"];
+                NSString *srcPath = [currentBundleDir stringByAppendingPathComponent:filePath];
+                NSString *dstPath = [outputDir stringByAppendingPathComponent:filePath];
+                NSString *dstDir = [dstPath stringByDeletingLastPathComponent];
+                [fileManager createDirectoryAtPath:dstDir withIntermediateDirectories:YES attributes:nil error:nil];
+
+                if (diffPath && diffPath.length > 0) {
+                    // Binary diff - apply bspatch
+                    NSString *patchFilePath = [patchExtractDir stringByAppendingPathComponent:diffPath];
+                    int result = bspatch_apply_file(
+                        [srcPath UTF8String],
+                        [patchFilePath UTF8String],
+                        [dstPath UTF8String]
+                    );
+                    if (result != 0) {
+                        [fileManager removeItemAtPath:outputDir error:nil];
+                        [fileManager removeItemAtPath:patchExtractDir error:nil];
+                        [fileManager removeItemAtPath:patchZipPath error:nil];
+                        reject(@"E_BSPATCH_FAIL", [NSString stringWithFormat:@"Failed to apply binary patch for %@", filePath], nil);
+                        return;
+                    }
+                } else {
+                    // Full file replacement (non-bundle modified file)
+                    NSString *fullFilePath = [patchExtractDir stringByAppendingPathComponent:[@"files" stringByAppendingPathComponent:filePath]];
+                    if ([fileManager fileExistsAtPath:fullFilePath]) {
+                        [fileManager copyItemAtPath:fullFilePath toPath:dstPath error:nil];
+                    }
+                }
+            }
+
+            // Copy added files
+            for (NSDictionary *entry in added) {
+                NSString *filePath = entry[@"path"];
+                NSString *fullFilePath = [patchExtractDir stringByAppendingPathComponent:[@"files" stringByAppendingPathComponent:filePath]];
+                NSString *dstPath = [outputDir stringByAppendingPathComponent:filePath];
+                NSString *dstDir = [dstPath stringByDeletingLastPathComponent];
+                [fileManager createDirectoryAtPath:dstDir withIntermediateDirectories:YES attributes:nil error:nil];
+                if ([fileManager fileExistsAtPath:fullFilePath]) {
+                    [fileManager copyItemAtPath:fullFilePath toPath:dstPath error:nil];
+                }
+            }
+
+            // 7. Find the bundle file in output directory
+            NSString *bundlePath = [self searchForJsBundleInDirectory:outputDir extension:ext];
+            if (!bundlePath) {
+                [fileManager removeItemAtPath:outputDir error:nil];
+                [fileManager removeItemAtPath:patchExtractDir error:nil];
+                [fileManager removeItemAtPath:patchZipPath error:nil];
+                reject(@"E_NO_BUNDLE", @"No bundle file found in patched output", nil);
+                return;
+            }
+
+            // 8. Save bundle version
+            [OtaHotUpdate removeBundleIfNeeded:nil];
+            if (version != nil) {
+                NSInteger maxVersionsToKeep = maxVersions != nil ? [maxVersions integerValue] : 2;
+                [self saveBundleVersion:bundlePath version:[version integerValue] maxVersions:maxVersionsToKeep metadata:metadata];
+            } else {
+                [defaults setObject:bundlePath forKey:@"PATH"];
+            }
+            [defaults setObject:[[[NSBundle mainBundle] infoDictionary] objectForKey:@"CFBundleShortVersionString"] forKey:@"VERSION_NAME"];
+            [defaults synchronize];
+            isBeginning = YES;
+
+            // 9. Cleanup
+            [fileManager removeItemAtPath:patchExtractDir error:nil];
+            [fileManager removeItemAtPath:patchZipPath error:nil];
+
+            resolve(@(YES));
+        } @catch (NSException *exception) {
+            reject(@"E_PATCH_APPLY", exception.reason, nil);
+        }
+    });
 }
 
 // Don't compile this code when we build for the old architecture.

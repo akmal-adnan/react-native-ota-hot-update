@@ -1,6 +1,11 @@
 import { NativeModules, Platform } from 'react-native';
 import type { DownloadManager } from './download';
-import type { UpdateGitOption, UpdateOption, BundleInfo } from './type';
+import type {
+  UpdateGitOption,
+  UpdateOption,
+  BundleInfo,
+  PatchUpdateOption,
+} from './type';
 import git from './gits';
 
 const LINKING_ERROR =
@@ -211,6 +216,95 @@ async function downloadBundleUri(
     installFail(option, e);
   }
 }
+const patchInstallFail = (option?: PatchUpdateOption, e?: any) => {
+  option?.updateFail?.(JSON.stringify(e));
+  console.error('Patch update fail', JSON.stringify(e));
+};
+async function downloadPatchUri(
+  downloadManager: DownloadManager,
+  uri: string,
+  version?: number,
+  sha256?: string,
+  option?: PatchUpdateOption
+) {
+  if (!uri) {
+    return patchInstallFail(option, 'Please give a valid URL!');
+  }
+  if (version) {
+    const currentVersion = await getVersionAsNumber();
+    if (version <= currentVersion) {
+      return patchInstallFail(
+        option,
+        'Please give a bigger version than the current version, the current version now has setted by: ' +
+          currentVersion
+      );
+    }
+  }
+
+  try {
+    const path = await downloadBundleFile(
+      downloadManager,
+      uri,
+      option?.headers,
+      option?.progress
+    );
+    if (!path) {
+      return patchInstallFail(option, `Cannot download patch file: ${path}`);
+    }
+
+    if (sha256) {
+      if (!downloadManager?.fs?.hash) {
+        return patchInstallFail(
+          option,
+          'SHA-256 verification failed: hash function is not available in the provided download manager.'
+        );
+      }
+      try {
+        const computedHash = await downloadManager.fs.hash(path, 'sha256');
+        if (computedHash.toLowerCase() !== sha256.toLowerCase()) {
+          return patchInstallFail(
+            option,
+            `SHA-256 verification failed: expected ${sha256.toLowerCase()} but got ${computedHash.toLowerCase()}. The downloaded patch may be corrupted or tampered with.`
+          );
+        }
+      } catch (hashError: any) {
+        return patchInstallFail(
+          option,
+          `SHA-256 verification failed: unable to compute hash of downloaded file. ${hashError?.message || ''}`
+        );
+      }
+    }
+
+    const metadataString = option?.metadata
+      ? JSON.stringify(option.metadata)
+      : undefined;
+    const success = await RNhotupdate.applyPatch(
+      path,
+      option?.extensionBundle,
+      version,
+      option?.maxBundleVersions || 2,
+      metadataString
+    );
+    if (!success) {
+      return patchInstallFail(option, 'Failed to apply patch');
+    }
+    if (version) {
+      setCurrentVersion(version);
+    }
+    if (option?.metadata) {
+      setUpdateMetadata(option.metadata);
+    }
+    option?.updateSuccess?.();
+
+    if (option?.restartAfterInstall) {
+      setTimeout(() => {
+        resetApp();
+      }, option?.restartDelay || 300);
+    }
+  } catch (e) {
+    patchInstallFail(option, e);
+  }
+}
 const checkForGitUpdate = async (options: UpdateGitOption) => {
   try {
     if (!options.url || !options.bundlePath) {
@@ -289,6 +383,7 @@ export default {
   setupExactBundlePath,
   removeUpdate: removeBundle,
   downloadBundleUri,
+  downloadPatchUri,
   resetApp,
   getCurrentVersion: getVersionAsNumber,
   setCurrentVersion,

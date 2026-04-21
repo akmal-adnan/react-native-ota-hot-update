@@ -36,6 +36,60 @@ export const useCheckVersion = () => {
       maxBundleVersions: 100,
     });
   };
+  const startPatchUpdate = async (url: string, ver: number) => {
+    hotUpdate.downloadPatchUri(ReactNativeBlobUtil, url, ver, undefined, {
+      updateSuccess: () => {
+        console.log('patch update success!');
+      },
+      updateFail(message?: string) {
+        Alert.alert('Patch update failed!', message, [
+          {
+            text: 'Cancel',
+            onPress: () => console.log('Cancel Pressed'),
+            style: 'cancel',
+          },
+        ]);
+      },
+      progress(received: string, total: string) {
+        const percent = (+received / +total) * 100;
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+        setProgress(percent);
+      },
+      restartAfterInstall: true,
+      maxBundleVersions: 100,
+    });
+  };
+  const onCheckPatchVersion = () => {
+    fetch(apiVersion).then(async (data) => {
+      const result = await data.json();
+      const currentVersion = await hotUpdate.getCurrentVersion();
+      if (result?.version > currentVersion) {
+        const patchUrl =
+          Platform.OS === 'ios'
+            ? result?.downloadIosPatchUrl
+            : result?.downloadAndroidPatchUrl;
+        if (patchUrl) {
+          Alert.alert(
+            'Patch update available!',
+            'A smaller patch update is available',
+            [
+              {
+                text: 'Cancel',
+                onPress: () => console.log('Cancel Pressed'),
+                style: 'cancel',
+              },
+              {
+                text: 'Patch Update',
+                onPress: () => startPatchUpdate(patchUrl, result.version),
+              },
+            ]
+          );
+        } else {
+          Alert.alert('No patch URL', 'Patch URL not available in update.json');
+        }
+      }
+    });
+  };
   const onCheckVersion = () => {
     fetch(apiVersion).then(async (data) => {
       const result = await data.json();
@@ -170,6 +224,7 @@ export const useCheckVersion = () => {
       getMeta,
       setMeta,
       onCheckVersion,
+      onCheckPatchVersion,
       onCheckGitVersion,
       removeGitUpdate,
       rollBack,

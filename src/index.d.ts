@@ -1,8 +1,18 @@
 import type { DownloadManager } from './download';
-import type { UpdateGitOption, UpdateOption, BundleInfo } from './type';
+import type {
+  UpdateGitOption,
+  UpdateOption,
+  BundleInfo,
+  PatchUpdateOption,
+} from './type';
 
 // Re-export types for external use
-export type { BundleInfo, UpdateOption, UpdateGitOption } from './type';
+export type {
+  BundleInfo,
+  UpdateOption,
+  UpdateGitOption,
+  PatchUpdateOption,
+} from './type';
 
 export interface GitModule {
   checkForGitUpdate(options: UpdateGitOption): Promise<void>;
@@ -29,7 +39,11 @@ export interface OtaHotUpdate {
    * @param extension - Optional extension for the bundle file.
    * @param version - Optional version number to include in folder name.
    */
-  setupBundlePath(path: string, extension?: string, version?: number): Promise<boolean>;
+  setupBundlePath(
+    path: string,
+    extension?: string,
+    version?: number
+  ): Promise<boolean>;
 
   /**
    * Set up an exact path to the bundle file for the update.
@@ -55,6 +69,24 @@ export interface OtaHotUpdate {
     uri: string,
     version: number,
     option?: UpdateOption
+  ): Promise<void>;
+
+  /**
+   * Download a patch file from a URI and apply it to the current bundle.
+   * Uses binary diffing (bsdiff) for JS bundles and file-level diffing for assets,
+   * resulting in significantly smaller update downloads (90-98% reduction).
+   * @param downloadManager - The download manager instance.
+   * @param uri - The URI of the patch file.
+   * @param version - The version of the patch update.
+   * @param sha256 - Optional SHA-256 hash for integrity verification.
+   * @param option - Additional patch update options.
+   */
+  downloadPatchUri(
+    downloadManager: DownloadManager,
+    uri: string,
+    version?: number,
+    sha256?: string,
+    option?: PatchUpdateOption
   ): Promise<void>;
 
   /**

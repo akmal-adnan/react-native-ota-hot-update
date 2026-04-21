@@ -56,6 +56,65 @@ export interface UpdateOption {
 }
 
 /**
+ * Options for downloading and applying a patch update.
+ * Uses binary diffing (bsdiff) for JS bundles and file-level diffing for assets,
+ * resulting in significantly smaller update downloads (90-98% reduction).
+ */
+export interface PatchUpdateOption {
+  /**
+   * Optional headers to include with the patch download request.
+   */
+  headers?: Record<string, string>;
+
+  /**
+   * Callback to track download progress.
+   * @param received - Number of bytes received.
+   * @param total - Total number of bytes to be downloaded.
+   */
+  progress?(received: string, total: string): void;
+
+  /**
+   * Callback triggered when the patch update succeeds.
+   */
+  updateSuccess?(): void;
+
+  /**
+   * Callback triggered when the patch update fails.
+   * @param message - Optional error message or object describing the failure.
+   */
+  updateFail?(message?: string | Error): void;
+
+  /**
+   * Indicates whether the app should restart after applying the patch.
+   * Default: `false`.
+   */
+  restartAfterInstall?: boolean;
+
+  /**
+   * Delay in milliseconds before restarting the app after applying the patch.
+   * Default: 300ms.
+   */
+  restartDelay?: number;
+
+  /**
+   * Custom extension for the bundle file, if applicable.
+   * For example: '.jsbundle'.
+   */
+  extensionBundle?: string;
+
+  /**
+   * Metadata for the update.
+   */
+  metadata?: any;
+
+  /**
+   * Maximum number of bundle versions to keep in history.
+   * Default: 2.
+   */
+  maxBundleVersions?: number;
+}
+
+/**
  * Information about a bundle version.
  */
 export interface BundleInfo {
